@@ -1,14 +1,17 @@
 #import "@preview/zebraw:0.6.3": *
 
-/// Attaches speaker-note content to the current slide.
-///
-/// A note belongs to the current slide segment. Put it after an explicit
-/// `pagebreak()` to attach it to that continuation. Enabling note panels
-/// remains the responsibility of `slides(speaker-notes: true)`.
-#let speaker-note(body) = metadata((
+#let __izzy-speaker-note(body, generated: false) = metadata((
   kind: "izzy-speaker-note",
   body: body,
+  generated: generated,
 ))
+
+/// Attaches speaker-note content to the current slide.
+///
+/// Notes after a section heading belong to its divider slide. Put a note
+/// after an explicit `pagebreak()` within a content slide to attach it to that
+/// continuation. Enable note panels with `slides(speaker-notes: true)`.
+#let speaker-note(body) = __izzy-speaker-note(body)
 
 /// Builds a grid whose cells participate in the slide animation timeline.
 ///
@@ -189,8 +192,8 @@
 /// - `first-slide` controls automatic title-slide generation; `toc` controls
 ///   automatic table-of-contents generation.
 /// - `speaker-notes` adds a notes panel beside every slide and therefore
-///   doubles the physical PDF page width. Notes belong to the explicit
-///   `pagebreak()` segment where they are written and follow its animations.
+///   doubles the physical PDF page width. Section notes appear on the divider
+///   slide. Content-slide notes follow their `pagebreak()` segment and animations.
 /// - `animations` turns `>>>>>>` delimiters and `animated-grid` cells in
 ///   content slides into cumulative PDF overlay pages. Delimiters may be inline
 ///   or trail a list item; raw code is ignored. `animation-style` accepts
@@ -1212,20 +1215,29 @@
     let current = counter(page).at(here()).first()
     let total = counter(page).final().first()
 
-    let sections = query(heading.where(level: 1))
-    let section = sections.rev().find(h => h.location().page() <= page-num)
+    let section-headings = heading.where(level: 1)
+    let slide-headings = heading.where(level: 2)
+    let section = query(section-headings).rev().find(h => h.location().page() <= page-num)
+    let subsection = query(slide-headings).rev().find(h => h.location().page() <= page-num)
 
-    let subsections = query(heading.where(level: 2))
-    let subsection = subsections.rev().find(h => h.location().page() <= page-num)
-
-    let notes = query(metadata).filter(m => {
-      let value = m.value
-      (
-        type(value) == dictionary
-          and value.at("kind", default: "") == "izzy-speaker-note"
-          and m.location().page() == page-num
-      )
-    })
+    // The section layout may push trailing metadata to the following page.
+    // Use document order to find the section that owns each note.
+    let section-page = none
+    let notes = ()
+    for element in query(section-headings.or(slide-headings).or(metadata)) {
+      if element.func() == heading {
+        section-page = if element.level == 1 { element.location().page() } else { none }
+      } else {
+        let value = element.value
+        if type(value) == dictionary and value.at("kind", default: "") == "izzy-speaker-note" {
+          let on-section = section-page != none and not value.at("generated", default: false)
+          let note-page = if on-section { section-page } else { element.location().page() }
+          if note-page == page-num {
+            notes.push((element, on-section))
+          }
+        }
+      }
+    }
 
     place(
       left + top,
@@ -1251,8 +1263,8 @@
           #text(weight: "bold")[#slide-label #slide-counter(current, total)]
         ]
         #if notes.len() > 0 {
-          for note in notes {
-            let state = __izzy-animation-state-at(note.location())
+          for (note, on-section) in notes {
+            let state = if on-section { "visible" } else { __izzy-animation-state-at(note.location()) }
             style-animation-part(note.value.at("body") + v(0.5em), state)
           }
         } else {
@@ -1703,7 +1715,7 @@
       },
     )
     if title-note != none {
-      speaker-note(title-note)
+      __izzy-speaker-note(title-note, generated: true)
     }
   }
 
@@ -1711,7 +1723,7 @@
   if (toc == true) {
     metadata((kind: "izzy-toc-page"))
     if toc-note != none {
-      speaker-note(toc-note)
+      __izzy-speaker-note(toc-note, generated: true)
     }
     outline(title: contents-label)
   }

@@ -169,8 +169,11 @@ Use `speaker-note` after the heading of the slide it belongs to:
 #speaker-note([Arbitrary Typst content is supported.])
 ```
 
-Speaker notes belong to the segment where they are written. To annotate an
-explicit continuation, put the note after its `pagebreak()`:
+Notes after a section heading (`=` or `#hidden-section`) appear on the section
+divider in the order written. The next section or content-slide heading ends
+that section’s notes. Within a content slide, notes follow the segment where
+they are written. To annotate an explicit continuation, put the note after
+its `pagebreak()`:
 
 ```typ
 #pagebreak()
